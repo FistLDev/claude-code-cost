@@ -1,5 +1,7 @@
 # Сколько стоит ваш Claude Code
 
+[English version](README.en.md)
+
 Скрипт читает журналы Claude Code на вашем компьютере и показывает расход в рублях: на что ушли токены, какие чаты самые дорогие и как растёт цена запроса в длинном чате.
 
 Один файл, без зависимостей. Ничего не отправляет в сеть и не меняет файлы.
@@ -55,6 +57,7 @@ Claude Code: 12.10.2026 – 28.12.2026
 | `--rate 90` | свой курс доллара, по умолчанию 83,45 ₽ |
 | `--hide` | без названий папок, удобно для скриншота |
 | `--json` | итог в JSON |
+| `--lang en` | вывод на английском, в долларах |
 
 Если журналы лежат не в `~/.claude`, укажите папку в `CLAUDE_CONFIG_DIR`.
 
@@ -70,8 +73,6 @@ Claude Code: 12.10.2026 – 28.12.2026
 ## Кто сделал
 
 Автор — Алексей Симоненков, [«Смена»](https://smena-api.ru/): API к Claude, GPT, Gemini и DeepSeek с оплатой в рублях. Последняя строка вывода показывает те же токены по ценам «Смены». Подробный разбор примера — [на странице скрипта](https://smena-api.ru/guides/claude-code-cost). Проект не связан с Anthropic.
-
-**English:** a single-file Node.js script that prices your local Claude Code logs in roubles at Anthropic API rates. No dependencies, no network requests.
 
 ## Лицензия
 

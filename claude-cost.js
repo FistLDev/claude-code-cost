@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Сколько стоит ваш Claude Code. Читает журналы ~/.claude/projects на этом компьютере
    и считает их по ценам API. Ничего не отправляет в сеть и не меняет файлы.
-   Запуск: node claude-cost.js [--days 30] [--rate 83.45] [--hide] [--json]
+   Запуск: node claude-cost.js [--days 30] [--rate 83.45] [--hide] [--json] [--lang en]
+   What your Claude Code usage costs at API prices. Local logs only, no network: --lang en
    https://smena-api.ru/guides/claude-code-cost · лицензия MIT */
 
 // USD per 1M tokens, platform.claude.com/docs/en/about-claude/pricing, 28.12.2026:
@@ -38,19 +39,55 @@ function measure(u, model) {
            : { fresh: 0, write: 0, read: 0, out: 0 } };
 }
 
+const TEXT = {
+  ru: {
+    help: 'node claude-cost.js [--days 30] [--rate 83.45] [--hide] [--json] [--lang en]\n\n--days  только последние N дней\n--rate  рублей за доллар\n--hide  не показывать названия папок\n--json  итог в JSON, без названий папок\n--lang  язык вывода: ru или en (en считает в долларах)',
+    number: f => `После ${f} нужно число больше нуля.`,
+    empty: 'За этот период запросов в журналах нет.', missing: 'Журналы не найдены. Искал здесь: ',
+    counts: (d, c, n) => `Дней с работой: ${d}, чатов: ${c}, запросов к модели: ${n}`,
+    sum: (money, usd, rate) => `По ценам API Anthropic: ${money} ($${usd}, курс ${rate})`,
+    estimate: 'Это оценка по токенам, а не чек. По подписке вы платите её цену.',
+    parts: 'На что ушло', read: 'Чтение контекста из кэша', write: 'Запись контекста в кэш', fresh: 'Новый текст без кэша', out: 'Ответы модели',
+    models: 'Модели', requests: n => n + ' запр.',
+    average: 'Средний запрос по размеру контекста', sizes: ['до 100 тыс. токенов', '100–300 тыс. токенов', 'от 300 тыс. токенов'],
+    top: 'Самые дорогие чаты', chat: 'чат ', folder: 'без папки', peak: n => `пик ${n} тыс.`,
+    median: (m, top, all, share) => `Обычный чат: ${m}. Самые дорогие ${top} из ${all} забрали ${share}% суммы.`,
+    unknown: 'Не посчитаны, нет цены: ', failed: 'Не получилось: ',
+    end: smena => `Те же токены по ценам Смены: ${smena} ₽ · https://smena-api.ru/guides/claude-code-cost`,
+  },
+  en: {
+    help: 'node claude-cost.js --lang en [--days 30] [--hide] [--json]\n\n--days  only the last N days\n--hide  hide folder names\n--json  totals as JSON, without folder names\n--lang  output language: ru or en (en counts in dollars)\n--rate  roubles per dollar, used by the Russian output and JSON',
+    number: f => `${f} needs a number above zero.`,
+    empty: 'No requests in the logs for this period.', missing: 'No logs found. Looked in: ',
+    counts: (d, c, n) => `Active days: ${d}, chats: ${c}, model requests: ${n}`,
+    sum: money => `At Anthropic API prices: ${money}`,
+    estimate: 'This is an estimate from token counts, not a bill. On a subscription you pay its price.',
+    parts: 'Where it went', read: 'Reading context from cache', write: 'Writing context to cache', fresh: 'New uncached input', out: 'Model output',
+    models: 'Models', requests: n => n + ' req.',
+    average: 'Average request by context size', sizes: ['under 100k tokens', '100k–300k tokens', '300k tokens and up'],
+    top: 'Most expensive chats', chat: 'chat ', folder: 'no folder', peak: n => `peak ${n}k`,
+    median: (m, top, all, share) => `Median chat: ${m}. The top ${top} of ${all} took ${share}% of the total.`,
+    unknown: 'Not counted, price unknown: ', failed: 'Failed: ',
+    end: () => 'https://github.com/FistLDev/claude-code-cost',
+  },
+};
+const LANG = process.argv.includes('--lang') ? process.argv[process.argv.indexOf('--lang') + 1] : 'ru';
+const T = LANG === 'ru' || LANG === 'en' ? TEXT[LANG] : null;
+
 const total = usd => usd.fresh + usd.write + usd.read + usd.out;
 
 async function main() {
   const [fs, os, path, readline] = await Promise.all(['node:fs', 'node:os', 'node:path', 'node:readline'].map(m => import(m)));
   const args = process.argv.slice(2), has = f => args.includes(f);
+  if (!T) { console.error('--lang: ru / en'); process.exit(1); }
   const value = (f, d) => {
     if (!has(f)) return d;
     const n = Number(String(args[args.indexOf(f) + 1]).replace(',', '.'));
-    if (!(n > 0)) { console.error(`После ${f} нужно число больше нуля.`); process.exit(1); }
+    if (!(n > 0)) { console.error(T.number(f)); process.exit(1); }
     return n;
   };
   if (has('--help') || has('-h')) {
-    console.log('node claude-cost.js [--days 30] [--rate 83.45] [--hide] [--json]\n\n--days  только последние N дней\n--rate  рублей за доллар\n--hide  не показывать названия папок\n--json  итог в JSON, без названий папок');
+    console.log(T.help);
     return;
   }
   const days = value('--days', 0), rate = value('--rate', RATE), since = days ? Date.now() - days * 864e5 : 0;
@@ -85,7 +122,7 @@ async function main() {
     }
   }
   if (!calls.size) {
-    console.log(files.length ? 'За этот период запросов в журналах нет.' : 'Журналы не найдены. Искал здесь: ' + homes.map(h => path.join(h, 'projects')).join(', '));
+    console.log(files.length ? T.empty : T.missing + homes.map(h => path.join(h, 'projects')).join(', '));
     return;
   }
 
@@ -117,29 +154,31 @@ async function main() {
     return;
   }
 
-  const num = (n, d = 0) => n.toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: d });
-  const rub = usd => { const n = usd * rate; return num(n, n < 100 ? 2 : 0) + ' ₽'; };
+  const en = LANG === 'en', locale = en ? 'en-US' : 'ru-RU';
+  const num = (n, d = 0) => n.toLocaleString(locale, { maximumFractionDigits: d, minimumFractionDigits: d });
+  const money = usd => {
+    if (en) return '$' + num(usd, usd > 0 && usd < 1 ? 3 : usd < 100 ? 2 : 0);
+    const n = usd * rate;
+    return num(n, n < 100 ? 2 : 0) + ' ₽';
+  };
   const pct = n => num(all ? 100 * n / all : 0) + '%';
-  const date = t => new Date(t).toLocaleDateString('ru-RU');
+  const date = t => en ? new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : new Date(t).toLocaleDateString('ru-RU');
   const row = (a, b, c = '') => console.log('  ' + a.padEnd(34) + b.padStart(13) + (c && '   ' + c));
   console.log(`\nClaude Code: ${date(first)} – ${date(last)}`);
-  console.log(`Дней с работой: ${dates.size}, чатов: ${chats.length}, запросов к модели: ${num(calls.size)}\n`);
-  console.log(`По ценам API Anthropic: ${rub(all)} ($${num(all, 2)}, курс ${num(rate, 2)})`);
-  console.log('Это оценка по токенам, а не чек. По подписке вы платите её цену.\n');
-  console.log('На что ушло');
-  row('Чтение контекста из кэша', rub(sum.read), pct(sum.read));
-  row('Запись контекста в кэш', rub(sum.write), pct(sum.write));
-  row('Новый текст без кэша', rub(sum.fresh), pct(sum.fresh));
-  row('Ответы модели', rub(sum.out), pct(sum.out));
-  console.log('\nМодели');
-  for (const [name, m] of Object.entries(models).sort((a, b) => b[1].usd - a[1].usd)) row(name, rub(m.usd), num(m.n) + ' запр.');
-  console.log('\nСредний запрос по размеру контекста');
-  for (const z of sizes) if (z.n) row(z.to === Infinity ? 'от 300 тыс. токенов' : z.from ? '100–300 тыс. токенов' : 'до 100 тыс. токенов', rub(z.usd / z.n), num(z.n) + ' запр.');
-  console.log('\nСамые дорогие чаты');
-  chats.slice(0, 5).forEach((s, i) => row(date(s.start) + ' · ' + (has('--hide') ? 'чат ' + (i + 1) : path.basename(s.cwd) || 'без папки').slice(0, 20), rub(s.usd), `${num(s.n)} запр., пик ${num(s.peak / 1000)} тыс.`));
-  console.log(`\nОбычный чат: ${rub(median)}. Самые дорогие ${top} из ${chats.length} забрали ${num(100 * topShare)}% суммы.`);
-  if (Object.keys(unknown).length) console.log('Не посчитаны, нет цены: ' + Object.entries(unknown).map(([m, n]) => `${m} (${n})`).join(', '));
-  console.log(`\nТе же токены по ценам Смены: ${num(all * SMENA)} ₽ · https://smena-api.ru/guides/claude-code-cost\n`);
+  console.log(T.counts(dates.size, chats.length, num(calls.size)) + '\n');
+  console.log(T.sum(money(all), num(all, 2), num(rate, 2)));
+  console.log(T.estimate + '\n');
+  console.log(T.parts);
+  for (const k of ['read', 'write', 'fresh', 'out']) row(T[k], money(sum[k]), pct(sum[k]));
+  console.log('\n' + T.models);
+  for (const [name, m] of Object.entries(models).sort((a, b) => b[1].usd - a[1].usd)) row(name, money(m.usd), T.requests(num(m.n)));
+  console.log('\n' + T.average);
+  sizes.forEach((z, i) => { if (z.n) row(T.sizes[i], money(z.usd / z.n), T.requests(num(z.n))); });
+  console.log('\n' + T.top);
+  chats.slice(0, 5).forEach((s, i) => row(date(s.start) + ' · ' + (has('--hide') ? T.chat + (i + 1) : path.basename(s.cwd) || T.folder).slice(0, 20), money(s.usd), `${T.requests(num(s.n))}, ${T.peak(num(s.peak / 1000))}`));
+  console.log('\n' + T.median(money(median), top, chats.length, num(100 * topShare)));
+  if (Object.keys(unknown).length) console.log(T.unknown + Object.entries(unknown).map(([m, n]) => `${m} (${n})`).join(', '));
+  console.log('\n' + T.end(num(all * SMENA)) + '\n');
 }
 
-main().catch(e => { console.error('Не получилось: ' + e.message); process.exit(1); });
+main().catch(e => { console.error((T || TEXT.en).failed + e.message); process.exit(1); });
